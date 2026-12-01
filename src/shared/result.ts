@@ -43,8 +43,7 @@ export function assertErr<T, E extends Error>(result: Result<T, E>): E {
 // Same shape as Result for consistency.
 
 export type Option<T> =
-  | { readonly some: true; readonly value: T }
-  | { readonly some: false };
+  { readonly some: true; readonly value: T } | { readonly some: false };
 
 export function some<T>(value: T): Option<T> {
   return { some: true, value };

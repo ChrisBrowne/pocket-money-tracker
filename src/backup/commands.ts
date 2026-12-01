@@ -4,10 +4,9 @@ import { BackupDataSchema, type BackupData } from "./schema";
 
 export function exportBackup(db: Database): BackupData {
   const children = db
-    .query<
-      { name: string; dob: string; created_at: string },
-      []
-    >("SELECT name, dob, created_at FROM children ORDER BY name")
+    .query<{ name: string; dob: string; created_at: string }, []>(
+      "SELECT name, dob, created_at FROM children ORDER BY name",
+    )
     .all();
 
   const transactions = db

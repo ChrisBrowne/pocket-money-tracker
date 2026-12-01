@@ -37,10 +37,9 @@ export function deposit(
 ): Result<void, ChildNotFoundError> {
   // Check child exists
   const child = db
-    .query<
-      { name: string },
-      [string]
-    >("SELECT name FROM children WHERE name = ?")
+    .query<{ name: string }, [string]>(
+      "SELECT name FROM children WHERE name = ?",
+    )
     .get(childName);
   if (!child) return err(new ChildNotFoundError(childName));
 
@@ -60,10 +59,9 @@ export function withdraw(
   recordedBy: string,
 ): Result<void, ChildNotFoundError> {
   const child = db
-    .query<
-      { name: string },
-      [string]
-    >("SELECT name FROM children WHERE name = ?")
+    .query<{ name: string }, [string]>(
+      "SELECT name FROM children WHERE name = ?",
+    )
     .get(childName);
   if (!child) return err(new ChildNotFoundError(childName));
 
