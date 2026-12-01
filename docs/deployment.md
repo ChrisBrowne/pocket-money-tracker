@@ -158,13 +158,16 @@ If you `git pull` as root later, you'll get "fatal: detected dubious ownership" 
 Add this block to the homelab's Caddyfile (inside the wildcard site block), then reload Caddy:
 
 ```
-	# pocketmoney: Pocket Money Tracker. /api/* (backup API) is loopback-only, never via the proxy (ADR-0039)
+	# pocketmoney: Pocket Money Tracker. /api (backup API) is loopback-only, never via the proxy (ADR-0039)
 	@pocketmoney host pocketmoney.home.example.com
 	handle @pocketmoney {
-		respond /api/* 403
+		@pocketmoney_api path /api /api/*
+		respond @pocketmoney_api 403
 		reverse_proxy <lxc-ip>:3000
 	}
 ```
+
+**Block both `/api` and `/api/*`.** In Caddy, `/api/*` only matches paths _under_ `/api/`, not the bare `/api`. No route answers at bare `/api` today, but if one is ever added to the `/api` group in `src/index.tsx` it would be exposed through the proxy without anyone noticing. Don't shorten the matcher to `/api*` instead: that also matches unrelated paths such as `/apiary`.
 
 No DNS or certificate work is needed: the homelab's `*.home.example.com` record and wildcard certificate already cover the name.
 
@@ -240,7 +243,7 @@ journalctl -u pocket-money -n 30 --no-pager
 
 `git pull` and `bun install` inside the target are no-ops on first run (bootstrap step B.4 already did them); `make build` creates the CSS; `systemctl restart` on a stopped unit starts it just as well as it restarts a running one.
 
-You're looking for a Pino startup line: `port: 3000`, `devMode: false`, the right DB path.
+You're looking for a Pino startup line: `bindAddress: "0.0.0.0"` (from `BIND_ADDRESS`; `127.0.0.1` means it isn't set and Caddy can't reach the app), `port: 3000`, `devMode: false`, the right DB path.
 
 ---
 
@@ -271,6 +274,7 @@ From another machine on the LAN (not the proxy):
 curl -m 5 http://<lxc-ip>:3000/health                                   # must time out (firewall)
 curl -s https://pocketmoney.home.example.com/health                     # <span>ok</span> (via Caddy)
 curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/api/backup   # 403 (blocked at the proxy)
+curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/api          # 403 (bare /api blocked too)
 ```
 
 If the direct request answers instead of timing out, the A.4 firewall rule isn't in force: fix it before anyone uses the app.
@@ -316,6 +320,35 @@ sudo make -C /opt/pocket-money install-systemd-unit    # or install-sudoers, or 
 ```
 
 Or just `sudo make provision` to reinstall all three. Both are idempotent.
+
+---
+
+## Migrating an existing install from Tailscale
+
+For an LXC that was set up the pre-[ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md) way (Tailscale in the LXC, `tailscale serve`, loopback bind). **The order matters:** the app must not listen on `0.0.0.0` until the firewall rule is in force and Tailscale is gone. Otherwise plain-HTTP port 3000 is open to the LAN, or to the tailnet (whose interface the Proxmox firewall doesn't see).
+
+0. **Back up first.** Inside the LXC run `/opt/pocket-money/scripts/backup.sh` (see [A backup](#a-backup)), and on the host take a snapshot or vzdump of the LXC. After step 4 has purged Tailscale, going back to the old setup means reinstalling it, so the snapshot is the cheap rollback.
+1. **Deploy the code.** Merge to `main`, then `sudo -u pocket-money make -C /opt/pocket-money deploy`. With `BIND_ADDRESS` unset the app still binds `127.0.0.1`, so nothing changes yet. The startup log line should now show `bindAddress: "127.0.0.1"`.
+2. **Prepare the new path while the old one still works:**
+   - Give the LXC a fixed IP (DHCP reservation for its MAC) — see [A.2](#a2-create-the-lxc).
+   - Add the Caddy block and reload Caddy — see [D.1](#d1-add-the-app-to-the-homelab-reverse-proxy). Until step 5 the new name returns 502; that's expected.
+   - In Google Cloud Console, **add** `https://pocketmoney.home.example.com/auth/callback` as a second authorised redirect URI — see [D.2](#d2-create-the-google-oauth-client). Keep the `ts.net` one for now.
+3. **Firewall.** Add the rules from [A.4](#a4-firewall-only-the-proxy-reaches-the-app), and make sure the datacenter firewall is enabled. Check with `pve-firewall status` on the host.
+4. **Remove Tailscale.** Inside the LXC:
+
+   ```bash
+   tailscale serve reset
+   tailscale logout                              # also removes the machine from the tailnet
+   apt purge -y tailscale
+   ```
+
+   Confirm the machine is gone in the Tailscale admin console (Machines); `tailscale logout` may leave it listed as expired, so delete it there if it is.
+
+   Then on the host, stop the LXC, delete the two `tun` lines (`lxc.cgroup2.devices.allow: c 10:200 rwm` and `lxc.mount.entry: /dev/net/tun …`) from `/etc/pve/lxc/<vmid>.conf`, make sure `net0` has `firewall=1`, and start it again. Leave `features: nesting=1` alone. The old tailnet URL stops working from here on. The app is unreachable by either name until step 5, so do steps 4–6 together, when nobody is using it.
+
+5. **Switch the bind.** In `/opt/pocket-money/.env` set `BIND_ADDRESS=0.0.0.0` and change `GOOGLE_REDIRECT_URI` to `https://pocketmoney.home.example.com/auth/callback`, then `systemctl restart pocket-money`. The startup log line should show `bindAddress: "0.0.0.0"`.
+6. **Verify straight away** with the checks in [The bind and the firewall](#the-bind-and-the-firewall). If the direct `http://<lxc-ip>:3000/health` request answers instead of timing out, set `BIND_ADDRESS` back to `127.0.0.1` and restart until the firewall is fixed. Then sign in via the new name, and run a manual backup ([A backup](#a-backup)) to confirm the loopback path still works.
+7. **Tidy up.** Remove the old `https://<magicdns-hostname>/auth/callback` redirect URI from the Google OAuth client.
 
 ---
 

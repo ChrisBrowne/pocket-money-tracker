@@ -139,6 +139,7 @@ const server = app.listen({ hostname, port: config.port });
 
 logger.info(
   {
+    bindAddress: hostname,
     port: config.port,
     databasePath: config.databasePath,
     devMode: config.devMode,

@@ -25,7 +25,7 @@ Options considered:
 - The app is served at **`https://pocketmoney.home.example.com/`**. Caddy terminates TLS with the homelab's wildcard certificate and proxies to `http://<lxc-ip>:3000`.
 - A new optional env var, **`BIND_ADDRESS`** (default `127.0.0.1`), sets the production listen address. In the homelab it is **`0.0.0.0`**: Caddy reaches the app over the LAN, and the backup cron (ADR-0017) keeps calling `http://127.0.0.1:3000/api/backup` over loopback. Dev mode still always binds `0.0.0.0` (ADR-0031's dev-mode exception).
 - **Only the proxy can reach the app port.** The Proxmox firewall on the LXC allows TCP 3000 from `<proxy-ip>` only. This replaces the loopback-only bind as the "nothing bypasses HTTPS" guarantee.
-- **The backup API isn't exposed through the proxy.** Caddy answers `/api/*` with 403 for this host, so `/api/backup` stays reachable only over loopback, from the cron inside the LXC.
+- **The backup API isn't exposed through the proxy.** Caddy answers both `/api` and `/api/*` with 403 for this host (`/api/*` alone doesn't match the bare `/api`), so `/api/backup` stays reachable only over loopback, from the cron inside the LXC.
 - `GOOGLE_REDIRECT_URI` becomes `https://pocketmoney.home.example.com/auth/callback`, registered in the Google OAuth client.
 - **Tailscale is removed from the LXC.** With `0.0.0.0` the plain-HTTP port would otherwise be open on the tailnet interface, which the Proxmox firewall doesn't see. Its tun lines in the LXC config can go too. The tailnet still reaches the app the same way as every `*.home` name: through the homelab's Pi-hole subnet router to Caddy.
 - The app's own checks are unchanged:
