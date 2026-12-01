@@ -115,10 +115,12 @@ apt install -y curl unzip git make
 
 ### B.2 Install Bun
 
+The project pins one Bun version in `.bun-version` (ADR-0041); install exactly that one. The repo isn't cloned yet at this step, so take the version from `.bun-version` on `main` (currently `1.3.14`).
+
 The official installer drops the binary into the running user's `~/.bun/bin/`. As root, that's `/root/.bun/bin/bun` — but `/root` is mode 700, so the `pocket-money` service user can't traverse it (wrinkle 3). Install, then **copy** (don't symlink) the binaries to `/usr/local/bin`:
 
 ```bash
-curl -fsSL https://bun.sh/install | bash
+curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.14"   # match .bun-version
 cp /root/.bun/bin/bun /usr/local/bin/bun
 cp /root/.bun/bin/bunx /usr/local/bin/bunx
 chmod 755 /usr/local/bin/bun /usr/local/bin/bunx
@@ -302,7 +304,16 @@ On the LXC, as the service user (with the sudoers entry from `install-sudoers` p
 sudo -u pocket-money make -C /opt/pocket-money deploy
 ```
 
-This does `git pull && bun install && make build && sudo systemctl restart pocket-money`.
+This does `git pull`, checks the installed Bun against `.bun-version` (`make bun-check`), then `bun install && make build && sudo systemctl restart pocket-money`.
+
+### Upgrade Bun
+
+When a commit bumps `.bun-version`, `make deploy` stops at the Bun check with a message to upgrade. The new code is already pulled at that point, but nothing is installed or restarted, so the running service is unaffected. Upgrade before the next restart or reboot, or the service would start the new code on the old Bun. As root, install the new version (the target also copies it to `/usr/local/bin`), then deploy again:
+
+```bash
+sudo make -C /opt/pocket-money bun-install
+sudo -u pocket-money make -C /opt/pocket-money deploy
+```
 
 ### Watch logs
 

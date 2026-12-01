@@ -42,3 +42,4 @@
 | [0038](0038-visual-redesign-midnight-strip.md)                  | Visual redesign — Midnight Strip neon theme                                     | Proposed (amended by ADR-0040)               |
 | [0039](0039-lan-access-via-homelab-reverse-proxy.md)            | LAN access via the homelab's Caddy reverse proxy                                | Accepted                                     |
 | [0040](0040-static-assets-under-static-prefix.md)               | Static assets served under /static/                                             | Accepted                                     |
+| [0041](0041-single-pinned-bun-version.md)                       | One pinned Bun version across dev, CI and production                            | Accepted                                     |

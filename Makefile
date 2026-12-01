@@ -1,11 +1,35 @@
-.PHONY: install fonts css css-watch dev build start test test-unit test-integration test-e2e lint format clean db-reset deploy provision install-systemd-unit install-sudoers install-cron
+.PHONY: bun-check bun-install install fonts css css-watch dev build start test test-unit test-integration test-e2e lint format clean db-reset deploy provision install-systemd-unit install-sudoers install-cron
 
-install:
+# One Bun version everywhere: dev machines, CI and the LXC (ADR-0041).
+# .bun-version is the single source; CI reads it via setup-bun, and
+# @types/bun in package.json is pinned to the same version.
+BUN_VERSION = $(shell cat .bun-version)
+
+bun-check:
+	@actual=$$(bun --version); \
+	if [ "$$actual" != "$(BUN_VERSION)" ]; then \
+		echo "Bun $$actual is installed, but .bun-version pins $(BUN_VERSION). Run: make bun-install"; exit 1; \
+	fi
+	@grep -q '"@types/bun": "$(BUN_VERSION)"' package.json || { \
+		echo "@types/bun in package.json doesn't match .bun-version ($(BUN_VERSION)). Run: bun add -d --exact @types/bun@$(BUN_VERSION)"; exit 1; }
+
+# Installs the pinned Bun. As root (on the LXC), also copies the binaries to
+# /usr/local/bin, because the service user can't traverse /root
+# (docs/deployment.md, wrinkle 3).
+bun-install:
+	curl -fsSL https://bun.sh/install | bash -s "bun-v$(BUN_VERSION)"
+	@if [ "$$(id -u)" = "0" ]; then \
+		cp /root/.bun/bin/bun /root/.bun/bin/bunx /usr/local/bin/ && \
+		chmod 755 /usr/local/bin/bun /usr/local/bin/bunx && \
+		echo "Copied bun and bunx to /usr/local/bin"; \
+	fi
+
+install: bun-check
 	bun install
 
 # Fonts are self-hosted from the @fontsource* npm packages (see ADR-0038).
 # `make fonts` copies the woff2 files referenced by input.css into public/fonts/
-# so they're served by the static plugin at /fonts/*.woff2.
+# so they're served by the static plugin at /static/fonts/*.woff2 (ADR-0040).
 FONT_FILES = \
 	public/fonts/monoton-latin-400-normal.woff2 \
 	public/fonts/major-mono-display-latin-400-normal.woff2 \
@@ -34,7 +58,7 @@ css: fonts
 css-watch: fonts
 	bunx @tailwindcss/cli -i src/styles/input.css -o public/styles.css --watch
 
-dev:
+dev: bun-check
 	$(MAKE) css-watch & bun --watch src/index.tsx
 
 build: css
@@ -71,8 +95,11 @@ clean:
 db-reset:
 	rm -f data/*.db data/*.db-wal data/*.db-shm
 
+# bun-check runs after the pull so it reads the freshly pulled .bun-version:
+# a deploy that bumps Bun stops here until the LXC is upgraded.
 deploy:
 	git pull
+	$(MAKE) bun-check
 	bun install
 	$(MAKE) build
 	sudo systemctl restart pocket-money
