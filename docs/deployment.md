@@ -117,15 +117,16 @@ apt install -y curl unzip git make
 
 The project pins one Bun version in `.bun-version` (ADR-0041); install exactly that one. The repo isn't cloned yet at this step, so take the version from `.bun-version` on `main` (currently `1.3.14`).
 
-The official installer drops the binary into the running user's `~/.bun/bin/`. As root, that's `/root/.bun/bin/bun` — but `/root` is mode 700, so the `pocket-money` service user can't traverse it (wrinkle 3). Install, then **copy** (don't symlink) the binaries to `/usr/local/bin`:
+The official installer drops the binary into the running user's `~/.bun/bin/`. As root, that's `/root/.bun/bin/bun` — but `/root` is mode 700, so the `pocket-money` service user can't traverse it (wrinkle 3). Install, then **copy** the binary to `/usr/local/bin` (don't symlink into `/root`). `bunx` is a symlink to `bun` in the same directory, as the installer makes it:
 
 ```bash
 curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.14"   # match .bun-version
-cp /root/.bun/bin/bun /usr/local/bin/bun
-cp /root/.bun/bin/bunx /usr/local/bin/bunx
-chmod 755 /usr/local/bin/bun /usr/local/bin/bunx
+install -m 755 /root/.bun/bin/bun /usr/local/bin/bun
+ln -sf bun /usr/local/bin/bunx
 bun --version                                 # verify
 ```
+
+Use `install`, not `cp`: on an upgrade `cp` fails with "Text file busy" while the service is running. `install` replaces the file, and the running process keeps the old binary until it restarts. `make bun-install` does the same.
 
 Both `bun` and `bunx` are needed — `bunx` is invoked by the Tailwind CSS build (wrinkle 6).
 
@@ -308,7 +309,7 @@ This does `git pull`, checks the installed Bun against `.bun-version` (`make bun
 
 ### Upgrade Bun
 
-When a commit bumps `.bun-version`, `make deploy` stops at the Bun check with a message to upgrade. The new code is already pulled at that point, but nothing is installed or restarted, so the running service is unaffected. Upgrade before the next restart or reboot, or the service would start the new code on the old Bun. As root, install the new version (the target also copies it to `/usr/local/bin`), then deploy again:
+When a commit bumps `.bun-version`, `make deploy` stops at the Bun check with a message to upgrade. The new code is already pulled at that point, but nothing is installed or restarted, so the running service is unaffected. Upgrade before the next restart or reboot, or the service would start the new code on the old Bun. As root, install the new version (the target also copies it to `/usr/local/bin`; that works with the service running), then deploy again, which restarts onto the new Bun:
 
 ```bash
 sudo make -C /opt/pocket-money bun-install
@@ -373,7 +374,7 @@ These bit us during the first install. Knowing about them up front saves debuggi
 
 3. **`sudo -u pocket-money bun install` returns "Permission denied".** Bun installer drops the binary in `/root/.bun/bin/bun`, but `/root` is mode 700. Symlinking from `/usr/local/bin` doesn't help — the service user still can't traverse `/root`. **Copy** the binary, don't symlink. See [B.2](#b2-install-bun).
 
-4. **`make: bunx: No such file or directory`.** Same wrinkle as 3, second instance. The Tailwind CSS build runs `bunx`, which is a separate binary in `/root/.bun/bin/`. Copy it to `/usr/local/bin` alongside `bun`.
+4. **`make: bunx: No such file or directory`.** Same wrinkle as 3, second instance. The Tailwind CSS build runs `bunx`, which the installer puts in `/root/.bun/bin/` as a symlink to `bun`. Add the same symlink in `/usr/local/bin` (`ln -sf bun /usr/local/bin/bunx`).
 
 5. **`git pull` as root fails with "dubious ownership".** Repo is owned by `pocket-money`; git refuses to operate when run as a different user. Always operate on the repo as the service user (`sudo -u pocket-money git pull`, or run `make deploy` as the service user — which does the right thing).
 

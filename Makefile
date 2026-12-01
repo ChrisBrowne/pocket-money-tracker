@@ -13,15 +13,18 @@ bun-check:
 	@grep -q '"@types/bun": "$(BUN_VERSION)"' package.json || { \
 		echo "@types/bun in package.json doesn't match .bun-version ($(BUN_VERSION)). Run: bun add -d --exact @types/bun@$(BUN_VERSION)"; exit 1; }
 
-# Installs the pinned Bun. As root (on the LXC), also copies the binaries to
+# Installs the pinned Bun. As root (on the LXC), also copies it to
 # /usr/local/bin, because the service user can't traverse /root
-# (docs/deployment.md, wrinkle 3).
+# (docs/deployment.md, wrinkle 3). `install` replaces the file rather than
+# writing into it, so this works while the service is running (cp fails with
+# "Text file busy"); the running process keeps the old binary until restart.
+# bunx is a symlink to bun, as the official installer makes it.
 bun-install:
 	curl -fsSL https://bun.sh/install | bash -s "bun-v$(BUN_VERSION)"
 	@if [ "$$(id -u)" = "0" ]; then \
-		cp /root/.bun/bin/bun /root/.bun/bin/bunx /usr/local/bin/ && \
-		chmod 755 /usr/local/bin/bun /usr/local/bin/bunx && \
-		echo "Copied bun and bunx to /usr/local/bin"; \
+		install -m 755 /root/.bun/bin/bun /usr/local/bin/bun && \
+		ln -sf bun /usr/local/bin/bunx && \
+		echo "Installed bun (and the bunx symlink) in /usr/local/bin"; \
 	fi
 
 install: bun-check
