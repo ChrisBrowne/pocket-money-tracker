@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (networking superseded by [ADR-0039](0039-lan-access-via-homelab-reverse-proxy.md) — LAN access via the homelab Caddy proxy (`pocketmoney.home.<domain>`), not the Tailscale MagicDNS name; the Proxmox LXC deployment stands)
 
 ## Context
 

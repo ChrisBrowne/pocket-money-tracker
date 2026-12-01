@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (amended by [ADR-0039](0039-lan-access-via-homelab-reverse-proxy.md) — the network layer is now the proxy's `/api/*` block plus the Proxmox firewall, not Tailscale)
 
 ## Context
 

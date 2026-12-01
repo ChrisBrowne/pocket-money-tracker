@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR-0039](0039-lan-access-via-homelab-reverse-proxy.md) — HTTPS now comes from the homelab's Caddy reverse proxy; Tailscale removed from the LXC
 
 ## Context
 

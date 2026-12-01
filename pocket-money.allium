@@ -111,8 +111,9 @@ config {
     backup_api_key: String                      -- env: BACKUP_API_KEY, authenticates cron job (ADR-0017)
     google_client_id: String                    -- env: GOOGLE_CLIENT_ID
     google_client_secret: String                -- env: GOOGLE_CLIENT_SECRET
-    google_redirect_uri: String                 -- env: GOOGLE_REDIRECT_URI, Tailscale hostname (ADR-0009)
+    google_redirect_uri: String                 -- env: GOOGLE_REDIRECT_URI, the reverse proxy's hostname (ADR-0039)
     port: Integer = 3000                        -- env: PORT
+    bind_address: String = "127.0.0.1"          -- env: BIND_ADDRESS, 0.0.0.0 behind the reverse proxy (ADR-0039)
     default_note: String = "weekly pocket money" -- env: DEFAULT_NOTE
     dev_mode: Boolean = false                    -- env: DEV_MODE, enables auth bypass (ADR-0028)
 }

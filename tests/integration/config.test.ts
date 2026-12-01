@@ -22,6 +22,7 @@ function withEnv(
   }
   delete process.env.DEV_MODE;
   delete process.env.PORT;
+  delete process.env.BIND_ADDRESS;
   delete process.env.DEFAULT_NOTE;
 
   // Apply overrides
@@ -60,6 +61,7 @@ describe("loadConfig", () => {
         "https://example.com/auth/callback",
       );
       expect(config.port).toBe(3000);
+      expect(config.bindAddress).toBe("127.0.0.1");
       expect(config.defaultNote).toBe("weekly pocket money");
       expect(config.devMode).toBe(false);
     });
@@ -98,6 +100,13 @@ describe("loadConfig", () => {
     withEnv({ ...fullEnv, PORT: "8080" }, () => {
       const config = loadConfig();
       expect(config.port).toBe(8080);
+    });
+  });
+
+  test("custom BIND_ADDRESS is respected", () => {
+    withEnv({ ...fullEnv, BIND_ADDRESS: "0.0.0.0" }, () => {
+      const config = loadConfig();
+      expect(config.bindAddress).toBe("0.0.0.0");
     });
   });
 

@@ -7,6 +7,7 @@ export interface Config {
   readonly googleClientSecret: string;
   readonly googleRedirectUri: string;
   readonly port: number;
+  readonly bindAddress: string;
   readonly defaultNote: string;
   readonly devMode: boolean;
 }
@@ -53,6 +54,10 @@ export function loadConfig(): Config {
   );
 
   const port = Number(process.env.PORT) || 3000;
+  // Production default is loopback only (ADR-0031); behind the homelab reverse
+  // proxy it is set to 0.0.0.0, with the Proxmox firewall as the gate (ADR-0039).
+  // Dev mode ignores it and always binds 0.0.0.0 (see src/index.tsx).
+  const bindAddress = process.env.BIND_ADDRESS || "127.0.0.1";
   const defaultNote = process.env.DEFAULT_NOTE || "weekly pocket money";
 
   return Object.freeze({
@@ -64,6 +69,7 @@ export function loadConfig(): Config {
     googleClientSecret,
     googleRedirectUri,
     port,
+    bindAddress,
     defaultNote,
     devMode,
   });

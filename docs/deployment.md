@@ -4,19 +4,23 @@ How to take a bare Proxmox host to a running Pocket Money Tracker. The split bet
 
 ## Overview
 
-The deployed shape (per [ADR-0009](adr/0009-deployment-on-proxmox-lxc-with-tailscale.md), [ADR-0019](adr/0019-deployment-systemd-git-pull.md), [ADR-0031](adr/0031-https-via-tailscale-serve.md)):
+The deployed shape (per [ADR-0009](adr/0009-deployment-on-proxmox-lxc-with-tailscale.md), [ADR-0019](adr/0019-deployment-systemd-git-pull.md), [ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md)):
 
 - The app runs in an unprivileged Proxmox LXC.
 - A `pocket-money` system user owns the code at `/opt/pocket-money` and the SQLite database at `/var/lib/pocket-money/`.
-- systemd (`pocket-money.service`) runs `bun src/index.tsx`, bound to `127.0.0.1`.
-- Tailscale on the LXC exposes the app to the tailnet via `tailscale serve` — automatic HTTPS, MagicDNS hostname, no public internet exposure.
+- systemd (`pocket-money.service`) runs `bun src/index.tsx`, bound to `0.0.0.0:3000` (`BIND_ADDRESS`).
+- The homelab's Caddy reverse proxy (`<proxy-ip>`) serves it at `https://pocketmoney.home.example.com/` with its Let's Encrypt wildcard certificate. LAN only, no public internet exposure. Caddy blocks `/api/*`.
+- The Proxmox firewall on the LXC allows port 3000 from the proxy only, so nothing bypasses HTTPS.
 - Google OAuth authenticates parents; an email allowlist restricts who can use the app.
 - A daily cron inside the LXC calls `/api/backup` over loopback and writes JSON to a bind-mounted Windows SMB share, which is itself backed up to Backblaze.
+
+**Placeholders:** `pocketmoney.home.example.com` stands for the app's real name on the proxy, and `<proxy-ip>` for the proxy's LAN address. The real values are kept in the homelab's own docs, not in this public repo.
 
 ## Prerequisites
 
 - Proxmox host with a network bridge (typical `vmbr0`) and outbound internet.
-- Tailscale account with the tailnet's HTTPS Certificates feature enabled (one-time, see [step D.1](#d1-enable-https-certificates-in-the-tailnet)).
+- The homelab's Caddy reverse proxy on a fixed LAN IP (`<proxy-ip>` below), serving a wildcard name such as `*.home.example.com` with a valid certificate.
+- The Proxmox firewall enabled at datacenter level, so per-LXC rules take effect (see [A.4](#a4-firewall-only-the-proxy-reaches-the-app)).
 - Google Workspace account if you want to use OAuth User Type "Internal" (one less verification hassle); a regular Google account works with "External" but adds test-user management.
 - A Windows host on the LAN with a share that's covered by Backblaze, and an SMB credentials file on the Proxmox host (`/root/.smbcredentials` or similar).
 
@@ -26,18 +30,7 @@ The deployed shape (per [ADR-0009](adr/0009-deployment-on-proxmox-lxc-with-tails
 
 Everything in this section runs on the Proxmox host itself, as root.
 
-### A.1 Load the `tun` kernel module
-
-Tailscale needs `/dev/net/tun`. Most Proxmox installs don't have the module loaded by default.
-
-```bash
-modprobe tun
-echo tun > /etc/modules-load.d/tun.conf      # persist across reboots
-lsmod | grep tun                              # verify loaded
-ls -l /dev/net/tun                            # verify device exists
-```
-
-### A.2 Mount the Windows SMB share for backups
+### A.1 Mount the Windows SMB share for backups
 
 Skip if you already have a working share mount (e.g. for other LXCs). Otherwise add a line like this to `/etc/fstab`:
 
@@ -59,7 +52,7 @@ Create the destination folder for our backups on the share:
 mkdir -p /mnt/<mountpoint>/path/to/pocket-money-backups
 ```
 
-### A.3 Create the LXC
+### A.2 Create the LXC
 
 In the Proxmox web UI, "Create CT":
 
@@ -69,21 +62,41 @@ In the Proxmox web UI, "Create CT":
 - **Memory**: 512 MB.
 - **Network**: `eth0`, bridge `vmbr0`, IPv4 = **DHCP** (forgetting this leaves the container with no network — wrinkle 1).
 - **Unprivileged**: yes (default).
+- **Firewall**: tick it on the network device (used in [A.4](#a4-firewall-only-the-proxy-reaches-the-app)).
 
-### A.4 Edit the LXC config for TUN + backup mount
+Then give the LXC a **fixed IP** (a DHCP reservation on the router for its MAC): Caddy proxies to it by address.
+
+### A.3 Edit the LXC config for the backup mount
 
 Stop the LXC, then edit `/etc/pve/lxc/<vmid>.conf`:
 
 ```
-features: nesting=1
-lxc.cgroup2.devices.allow: c 10:200 rwm
-lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
 mp0: /mnt/<mountpoint>/path/to/pocket-money-backups,mp=/mnt/backups
 ```
 
-The three `tun`-related lines let Tailscale work inside the container (wrinkle 2). The `mp0` line bind-mounts the share's backup folder to `/mnt/backups` inside the container.
+The `mp0` line bind-mounts the share's backup folder to `/mnt/backups` inside the container. (Before ADR-0039 there were also three `tun` lines for Tailscale; they're no longer needed.)
 
 Start the LXC again.
+
+### A.4 Firewall: only the proxy reaches the app
+
+The app listens on `0.0.0.0:3000` so the proxy can reach it over the LAN ([ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md)). This rule is what stops anything else on the LAN reaching it over plain HTTP. Add it to `/etc/pve/firewall/<vmid>.fw`, or the LXC's Firewall tab in the web UI:
+
+```
+[OPTIONS]
+enable: 1
+policy_in: ACCEPT
+
+[RULES]
+IN ACCEPT -source <proxy-ip> -p tcp -dport 3000 -log nolog # Caddy reverse proxy only
+IN DROP -p tcp -dport 3000 -log nolog # everyone else
+```
+
+`policy_in: ACCEPT` keeps everything else as it was (SSH, ping); the default for an LXC firewall is to drop all inbound traffic. Only port 3000 is restricted.
+
+Per-LXC rules only take effect if the firewall is also enabled at **Datacenter → Firewall → Options**, and the LXC's network device has `firewall=1`. Check with `pve-firewall status` on the host. Enabling the datacenter firewall applies its default input policy to the **host** too, so check its rules allow the web UI (8006) and SSH from the LAN first.
+
+Verify from another LAN machine once the app runs (see [Verification](#the-bind-and-the-firewall)).
 
 ---
 
@@ -114,32 +127,7 @@ bun --version                                 # verify
 
 Both `bun` and `bunx` are needed — `bunx` is invoked by the Tailwind CSS build (wrinkle 6).
 
-### B.3 Install Tailscale and join the tailnet
-
-```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-tailscale up                                  # follow the auth URL
-tailscale status                              # confirm connected
-tailscale ip -4                               # note your tailnet IP
-```
-
-Take note of the MagicDNS hostname Tailscale assigns — e.g. `pocketmoneytracker.tail1234.ts.net`. You'll need it twice: in `tailscale serve`, and in the Google OAuth callback URL.
-
-### B.4 Set up HTTPS via `tailscale serve`
-
-Before this works, the tailnet's HTTPS Certificates feature must be enabled in the admin console — see [step D.1](#d1-enable-https-certificates-in-the-tailnet) and come back here.
-
-```bash
-tailscale cert <magicdns-hostname>            # smoke test — should fetch a cert
-rm <magicdns-hostname>.crt <magicdns-hostname>.key    # tidy up the test cert
-
-tailscale serve --bg --https=443 http://127.0.0.1:3000
-tailscale serve status                        # verify proxy in place
-```
-
-`--bg` persists the configuration across reboots. The proxy targets `127.0.0.1:3000` because the app binds only to loopback ([ADR-0031](adr/0031-https-via-tailscale-serve.md)).
-
-### B.5 Create the service user and directories
+### B.3 Create the service user and directories
 
 ```bash
 useradd --system --shell /usr/sbin/nologin --no-create-home pocket-money
@@ -150,7 +138,7 @@ chmod 750 /var/lib/pocket-money
 
 `/opt/pocket-money` stays at default `755` (code, not secret); `/var/lib/pocket-money` is `750` (the SQLite DB inevitably contains child names and transactions we'd rather lock down).
 
-### B.6 Clone the repo
+### B.4 Clone the repo
 
 Clone **as the service user** so files end up with the right ownership from the start:
 
@@ -165,9 +153,20 @@ If you `git pull` as root later, you'll get "fatal: detected dubious ownership" 
 
 ## Category D — Web UI and secrets
 
-### D.1 Enable HTTPS Certificates in the tailnet
+### D.1 Add the app to the homelab reverse proxy
 
-In <https://login.tailscale.com/admin/dns>, find the "HTTPS Certificates" section and enable it. This is per-tailnet, one-time. Without it, `tailscale cert` and `tailscale serve --https` will fail.
+Add this block to the homelab's Caddyfile (inside the wildcard site block), then reload Caddy:
+
+```
+	# pocketmoney: Pocket Money Tracker. /api/* (backup API) is loopback-only, never via the proxy (ADR-0039)
+	@pocketmoney host pocketmoney.home.example.com
+	handle @pocketmoney {
+		respond /api/* 403
+		reverse_proxy <lxc-ip>:3000
+	}
+```
+
+No DNS or certificate work is needed: the homelab's `*.home.example.com` record and wildcard certificate already cover the name.
 
 ### D.2 Create the Google OAuth client
 
@@ -181,7 +180,7 @@ In <https://console.cloud.google.com>:
    - **Test users**: required only for External — add every email that will use the app.
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
    - **Application type**: Web application.
-   - **Authorized redirect URIs**: `https://<magicdns-hostname>/auth/callback` — must match `GOOGLE_REDIRECT_URI` in `.env` byte-for-byte.
+   - **Authorized redirect URIs**: `https://pocketmoney.home.example.com/auth/callback` — must match `GOOGLE_REDIRECT_URI` in `.env` byte-for-byte. If Google asks, add the domain (e.g. `example.com`) under the consent screen's authorised domains.
 4. Copy the **Client ID** and **Client Secret** from the modal.
 
 ### D.3 Populate `.env` on the LXC
@@ -198,16 +197,17 @@ openssl rand -base64 32       # → BACKUP_API_KEY
 
 Edit `/opt/pocket-money/.env` as root (file is owned by `pocket-money`, but root can write):
 
-| Variable               | Value                                                         |
-| ---------------------- | ------------------------------------------------------------- |
-| `DATABASE_PATH`        | `/var/lib/pocket-money/pocket-money.db`                       |
-| `COOKIE_SECRET`        | first `openssl` output                                        |
-| `BACKUP_API_KEY`       | second `openssl` output                                       |
-| `ALLOWED_EMAILS`       | comma-separated emails — must include every authorised parent |
-| `GOOGLE_CLIENT_ID`     | from D.2                                                      |
-| `GOOGLE_CLIENT_SECRET` | from D.2                                                      |
-| `GOOGLE_REDIRECT_URI`  | `https://<magicdns-hostname>/auth/callback`                   |
-| `DEV_MODE`             | leave commented (defaults to `false`)                         |
+| Variable               | Value                                                           |
+| ---------------------- | --------------------------------------------------------------- |
+| `DATABASE_PATH`        | `/var/lib/pocket-money/pocket-money.db`                         |
+| `COOKIE_SECRET`        | first `openssl` output                                          |
+| `BACKUP_API_KEY`       | second `openssl` output                                         |
+| `ALLOWED_EMAILS`       | comma-separated emails — must include every authorised parent   |
+| `GOOGLE_CLIENT_ID`     | from D.2                                                        |
+| `GOOGLE_CLIENT_SECRET` | from D.2                                                        |
+| `GOOGLE_REDIRECT_URI`  | `https://pocketmoney.home.example.com/auth/callback`            |
+| `BIND_ADDRESS`         | `0.0.0.0` (behind the proxy; the A.4 firewall rule is the gate) |
+| `DEV_MODE`             | leave commented (defaults to `false`)                           |
 
 Lock down the file (secrets):
 
@@ -238,7 +238,7 @@ systemctl status pocket-money
 journalctl -u pocket-money -n 30 --no-pager
 ```
 
-`git pull` and `bun install` inside the target are no-ops on first run (bootstrap step B.6 already did them); `make build` creates the CSS; `systemctl restart` on a stopped unit starts it just as well as it restarts a running one.
+`git pull` and `bun install` inside the target are no-ops on first run (bootstrap step B.4 already did them); `make build` creates the CSS; `systemctl restart` on a stopped unit starts it just as well as it restarts a running one.
 
 You're looking for a Pino startup line: `port: 3000`, `devMode: false`, the right DB path.
 
@@ -248,23 +248,32 @@ You're looking for a Pino startup line: `port: 3000`, `devMode: false`, the righ
 
 ### The app
 
-From any device on your tailnet:
+From any device on the home LAN (or the tailnet, via the homelab's subnet router):
 
 ```
-https://<magicdns-hostname>/
+https://pocketmoney.home.example.com/
 ```
 
 Expected flow: Google sign-in → consent → bounce to `/auth/callback` → home page (empty state, styled).
 
-### The bind
+### The bind and the firewall
 
 Inside the LXC:
 
 ```bash
-ss -tlnp | grep 3000                          # should show 127.0.0.1:3000 only
+ss -tlnp | grep 3000                          # should show 0.0.0.0:3000
+curl -s http://127.0.0.1:3000/health          # <span>ok</span> (loopback, used by the backup cron)
 ```
 
-If you see `0.0.0.0:3000` instead, the localhost bind change from ADR-0031 didn't make it onto the running service — `make deploy` to land it.
+From another machine on the LAN (not the proxy):
+
+```bash
+curl -m 5 http://<lxc-ip>:3000/health                                   # must time out (firewall)
+curl -s https://pocketmoney.home.example.com/health                     # <span>ok</span> (via Caddy)
+curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/api/backup   # 403 (blocked at the proxy)
+```
+
+If the direct request answers instead of timing out, the A.4 firewall rule isn't in force: fix it before anyone uses the app.
 
 ### A backup
 
@@ -316,7 +325,7 @@ These bit us during the first install. Knowing about them up front saves debuggi
 
 1. **LXC has no networking after first boot.** Easy to miss `ip=dhcp` when creating the LXC. Symptom: `ping 192.168.1.1` returns "Network is unreachable". Recreate or `pct set <vmid> -net0 name=eth0,bridge=vmbr0,ip=dhcp` and restart.
 
-2. **`tailscaled` fails: `/dev/net/tun does not exist`.** LXC container can't access the TUN device. Fix on the host: `modprobe tun` (+ persist), and add the three `lxc.*` lines plus `features: nesting=1` to the LXC conf. See [A.1](#a1-load-the-tun-kernel-module) and [A.4](#a4-edit-the-lxc-config-for-tun--backup-mount).
+2. _(Removed: Tailscale-specific, no longer applies since [ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md).)_
 
 3. **`sudo -u pocket-money bun install` returns "Permission denied".** Bun installer drops the binary in `/root/.bun/bin/bun`, but `/root` is mode 700. Symlinking from `/usr/local/bin` doesn't help — the service user still can't traverse `/root`. **Copy** the binary, don't symlink. See [B.2](#b2-install-bun).
 
@@ -328,6 +337,6 @@ These bit us during the first install. Knowing about them up front saves debuggi
    - `GOOGLE_REDIRECT_URI` in `.env` doesn't match what's registered in Google Cloud Console — must be byte-for-byte identical.
    - For User Type "External" + Testing, the authenticating email isn't in the test-users list. Add it, or switch to "Internal" if you have Workspace.
 
-7. **`tailscale cert` fails: "no TLS certs".** Tailnet doesn't have HTTPS Certificates enabled. See [D.1](#d1-enable-https-certificates-in-the-tailnet).
+7. _(Removed: Tailscale-specific, no longer applies since [ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md).)_
 
 8. **Backup script fails: "Permission denied" writing to `/mnt/backups`.** The share is mounted with `uid=100000,gid=100000` (root in an unprivileged LXC). The backup script runs as root inside the LXC (via cron's `0 3 * * * root …` entry), which is exactly UID 100000 on the host. If you accidentally run it as the `pocket-money` user (UID 999 in container = 100999 on host), the write is rejected.
