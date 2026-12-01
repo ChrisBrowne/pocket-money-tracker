@@ -4,6 +4,8 @@
 
 Proposed
 
+Amended by [ADR-0040](0040-static-assets-under-static-prefix.md): assets are now served under `/static/`.
+
 ## Context
 
 The previous visual design was a clean, minimal Tailwind layout — white cards on a gray background, blue/green/orange action colors, system sans-serif. It was functional and unambiguous, but visually generic. The user is the sole operator (with kids occasionally glancing) and wanted a design that "stands out, that you wouldn't forget once you've seen it" — while keeping all existing behaviour and accessibility intact.

@@ -24,7 +24,10 @@ const db = openDatabase(config.databasePath);
 
 const app = new Elysia()
   .use(html())
-  .use(staticPlugin({ prefix: "/", assets: "public" }))
+  // Static assets live under /static so the plugin never claims app routes.
+  // Mounted at "/", it registers its own "/" and "/*" handlers; from
+  // @elysiajs/static 1.4.12 those shadow the home page (ADR-0040).
+  .use(staticPlugin({ prefix: "/static", assets: "public" }))
 
   // Request logging per ADR-0029
   .onBeforeHandle({ as: "global" }, ({ store }) => {
@@ -57,13 +60,16 @@ const app = new Elysia()
   .get("/health", () => "<span>ok</span>")
 
   // Top-level error handler per ADR-0013 and ADR-0030
-  .onError({ as: "global" }, ({ code, error, cookie, set }) => {
+  .onError({ as: "global" }, ({ code, error, request, set }) => {
     if (code === "NOT_FOUND") {
       // Best-effort session lookup so a logged-in parent landing on a stray
       // URL still gets the menu/exit chrome instead of a chrome-less page
       // that looks like a logout. We can't use sessionMiddleware here because
-      // onError runs outside the matched-route pipeline.
-      const signed = cookie[COOKIE_NAME]?.value;
+      // onError runs outside the matched-route pipeline — and when no route
+      // matched at all, Elysia never parses cookies, so read the raw header.
+      const signed = new Bun.CookieMap(request.headers.get("cookie") ?? "").get(
+        COOKIE_NAME,
+      );
       const session =
         typeof signed === "string"
           ? verifySession(signed, config.cookieSecret)

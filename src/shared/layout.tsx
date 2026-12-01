@@ -55,13 +55,15 @@ export function Layout({
             fresh file after every deploy instead of serving the stale cached one. */}
         <link
           rel="stylesheet"
-          href={`/styles.css?v=${encodeURIComponent(VERSION)}`}
+          href={`/static/styles.css?v=${encodeURIComponent(VERSION)}`}
         />
         <link
           rel="icon"
           href="data:image/svg+xml,&lt;svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22&gt;&lt;text y=%22.9em%22 font-size=%2290%22&gt;🪙&lt;/text&gt;&lt;/svg&gt;"
         />
-        <script src={`/htmx.min.js?v=${encodeURIComponent(VERSION)}`}></script>
+        <script
+          src={`/static/htmx.min.js?v=${encodeURIComponent(VERSION)}`}
+        ></script>
         <meta name="htmx-config" content='{"allowNestedOobSwaps": false}' />
       </head>
       <body class="min-h-screen text-ink">

@@ -31,7 +31,7 @@
 | [0027](0027-env-var-catalogue.md)                               | Environment variable catalogue and .env.example                                 | Accepted                                     |
 | [0028](0028-dev-mode-auth-bypass.md)                            | Dev-mode authentication bypass                                                  | Accepted                                     |
 | [0029](0029-structured-logging-with-pino.md)                    | Structured JSON logging with Pino                                               | Accepted                                     |
-| [0030](0030-htmx-conventions.md)                                | HTMX conventions: vendored, always-200, OOB in template                         | Accepted                                     |
+| [0030](0030-htmx-conventions.md)                                | HTMX conventions: vendored, always-200, OOB in template                         | Accepted (amended by ADR-0040)               |
 | [0031](0031-https-via-tailscale-serve.md)                       | HTTPS termination via Tailscale Serve                                           | Superseded by ADR-0039                       |
 | [0032](0032-generated-artifacts-built-on-deploy-host.md)        | Generated artifacts built on deploy host, not committed                         | Accepted                                     |
 | [0033](0033-provisioning-split-runbook-and-makefile.md)         | Provisioning split: runbook for host/interactive, Makefile for repo-installable | Accepted                                     |
@@ -39,5 +39,6 @@
 | [0035](0035-ci-runs-lint-and-tests.md)                          | CI runs lint and tests on push and PR                                           | Accepted                                     |
 | [0036](0036-version-display-via-env-and-git-head.md)            | Version display via VERSION env var → .git/HEAD fallback                        | Accepted                                     |
 | [0037](0037-setup-features-behind-navigation-menu.md)           | Setup features live behind a navigation menu, not on the home page              | Accepted (amended by ADR-0038)               |
-| [0038](0038-visual-redesign-midnight-strip.md)                  | Visual redesign — Midnight Strip neon theme                                     | Proposed                                     |
+| [0038](0038-visual-redesign-midnight-strip.md)                  | Visual redesign — Midnight Strip neon theme                                     | Proposed (amended by ADR-0040)               |
 | [0039](0039-lan-access-via-homelab-reverse-proxy.md)            | LAN access via the homelab's Caddy reverse proxy                                | Accepted                                     |
+| [0040](0040-static-assets-under-static-prefix.md)               | Static assets served under /static/                                             | Accepted                                     |

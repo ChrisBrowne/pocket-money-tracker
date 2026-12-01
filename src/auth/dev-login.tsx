@@ -34,7 +34,7 @@ export function devLoginRoutes(config: Config) {
             <title>Dev Login — Pocket Money Tracker</title>
             <link
               rel="stylesheet"
-              href={`/styles.css?v=${encodeURIComponent(VERSION)}`}
+              href={`/static/styles.css?v=${encodeURIComponent(VERSION)}`}
             />
           </head>
           <body class="min-h-screen text-ink flex items-center justify-center p-6">

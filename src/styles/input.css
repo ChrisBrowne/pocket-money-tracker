@@ -24,7 +24,7 @@
 
 @font-face {
   font-family: "Monoton";
-  src: url("/fonts/monoton-latin-400-normal.woff2") format("woff2");
+  src: url("/static/fonts/monoton-latin-400-normal.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -35,7 +35,8 @@
 }
 @font-face {
   font-family: "Major Mono Display";
-  src: url("/fonts/major-mono-display-latin-400-normal.woff2") format("woff2");
+  src: url("/static/fonts/major-mono-display-latin-400-normal.woff2")
+    format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -46,7 +47,8 @@
 }
 @font-face {
   font-family: "Outfit Variable";
-  src: url("/fonts/outfit-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("/static/fonts/outfit-latin-wght-normal.woff2")
+    format("woff2-variations");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -57,7 +59,7 @@
 }
 @font-face {
   font-family: "Outfit Variable";
-  src: url("/fonts/outfit-latin-ext-wght-normal.woff2")
+  src: url("/static/fonts/outfit-latin-ext-wght-normal.woff2")
     format("woff2-variations");
   font-weight: 100 900;
   font-style: normal;
@@ -69,7 +71,7 @@
 }
 @font-face {
   font-family: "JetBrains Mono Variable";
-  src: url("/fonts/jetbrains-mono-latin-wght-normal.woff2")
+  src: url("/static/fonts/jetbrains-mono-latin-wght-normal.woff2")
     format("woff2-variations");
   font-weight: 100 900;
   font-style: normal;
@@ -81,7 +83,7 @@
 }
 @font-face {
   font-family: "JetBrains Mono Variable";
-  src: url("/fonts/jetbrains-mono-latin-ext-wght-normal.woff2")
+  src: url("/static/fonts/jetbrains-mono-latin-ext-wght-normal.woff2")
     format("woff2-variations");
   font-weight: 100 900;
   font-style: normal;

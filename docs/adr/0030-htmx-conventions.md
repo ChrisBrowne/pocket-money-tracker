@@ -4,6 +4,8 @@
 
 Accepted
 
+Amended by [ADR-0040](0040-static-assets-under-static-prefix.md): assets are now served under `/static/`.
+
 ## Context
 
 HTMX is the interactivity layer (ADR-0010). Three questions arose during implementation planning that each deserve a recorded decision because they affect every handler, every view, and the base layout.
