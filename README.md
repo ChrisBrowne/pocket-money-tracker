@@ -18,15 +18,16 @@ Built with Bun, Elysia, HTMX, and SQLite. Server-rendered TSX with Tailwind CSS.
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) v1.3+
+- [Bun](https://bun.sh/), the exact version in `.bun-version` (see ADR-0041). Install it with `make bun-install`; `make install` and `make dev` stop with a message if your Bun doesn't match.
 - [Playwright browsers](https://playwright.dev/) (for e2e tests only): `bunx playwright install chromium`
 
 ### Setup
 
 ```sh
 # Clone and install
-git clone git@github.com:ChrisBrowne/pocket-money-llm.git
-cd pocket-money-llm
+git clone git@github.com:ChrisBrowne/pocket-money-tracker.git
+cd pocket-money-tracker
+make bun-install   # only if `bun --version` doesn't match .bun-version
 make install
 
 # Create your local .env from the template
@@ -67,6 +68,8 @@ make lint        # TypeScript type checking + Prettier check
 
 | Target                  | Description                                                                           |
 | ----------------------- | ------------------------------------------------------------------------------------- |
+| `make bun-install`      | Install the Bun version pinned in `.bun-version`                                      |
+| `make bun-check`        | Fail if the installed Bun or `@types/bun` doesn't match `.bun-version`                |
 | `make install`          | Install dependencies                                                                  |
 | `make dev`              | Start dev server with hot reload + CSS watch                                          |
 | `make build`            | Build CSS for production                                                              |
