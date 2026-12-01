@@ -94,7 +94,25 @@ IN DROP -p tcp -dport 3000 -log nolog # everyone else
 
 `policy_in: ACCEPT` keeps everything else as it was (SSH, ping); the default for an LXC firewall is to drop all inbound traffic. Only port 3000 is restricted.
 
-Per-LXC rules only take effect if the firewall is also enabled at **Datacenter → Firewall → Options**, and the LXC's network device has `firewall=1`. Check with `pve-firewall status` on the host. Enabling the datacenter firewall applies its default input policy to the **host** too, so check its rules allow the web UI (8006) and SSH from the LAN first.
+Per-LXC rules only take effect if the firewall is also enabled at **Datacenter → Firewall → Options**, and the LXC's network device has `firewall=1`. Check with `pve-firewall status` on the host (`disabled/running` means the datacenter switch is off).
+
+Enabling the datacenter firewall also turns on the **host's** own firewall, whose default input policy is DROP. Proxmox's built-in rules allow the web UI (8006) and SSH from the local network, but anything else listening on the host would be cut off. If the host had no firewall before and you don't want to start managing one now, enable the datacenter firewall with an inbound policy of ACCEPT, so the host behaves exactly as before and only LXCs with their own `enable: 1` are filtered. With no existing `/etc/pve/firewall/cluster.fw`, that's:
+
+```
+[OPTIONS]
+enable: 1
+policy_in: ACCEPT
+```
+
+Write the LXC's `.fw` file first, so its rules are in place the moment the datacenter switch goes on. Keep a second host shell open while you do it. The firewall picks up changes within about 10 seconds; check with `iptables-save | grep -- '--dport 3000'`, which should show the ACCEPT for `<proxy-ip>` then the DROP.
+
+**Closed ports time out once the firewall is on.** On an LXC with its firewall enabled, a port with nothing listening no longer answers "connection refused": the reply is dropped (as conntrack-INVALID) and the client times out. So a timeout on port 3000 proves nothing while the app isn't listening on the LAN address. To test the rule before the app binds `0.0.0.0`, run a temporary listener on the LXC's LAN address (it doesn't clash with the app on `127.0.0.1:3000`). On the host:
+
+```bash
+pct exec <vmid> -- timeout 300 python3 -m http.server 3000 --bind <lxc-ip> --directory /var/empty
+```
+
+From the proxy, `curl http://<lxc-ip>:3000/` should get a 404 from the test server; from any other LAN machine it should time out. Ctrl+C when done.
 
 Verify from another LAN machine once the app runs (see [Verification](#the-bind-and-the-firewall)).
 
@@ -161,16 +179,19 @@ If you `git pull` as root later, you'll get "fatal: detected dubious ownership" 
 Add this block to the homelab's Caddyfile (inside the wildcard site block), then reload Caddy:
 
 ```
-	# pocketmoney: Pocket Money Tracker. /api (backup API) is loopback-only, never via the proxy (ADR-0039)
+	# pocketmoney: Pocket Money Tracker. /api (backup API) is loopback-only, and /dev (the
+	# DEV_MODE login bypass) must never be reachable via the proxy (ADR-0039, ADR-0028)
 	@pocketmoney host pocketmoney.home.example.com
 	handle @pocketmoney {
-		@pocketmoney_api path /api /api/*
-		respond @pocketmoney_api 403
+		@pocketmoney_blocked path /api /api/* /dev /dev/*
+		respond @pocketmoney_blocked 403
 		reverse_proxy <lxc-ip>:3000
 	}
 ```
 
 **Block both `/api` and `/api/*`.** In Caddy, `/api/*` only matches paths _under_ `/api/`, not the bare `/api`. No route answers at bare `/api` today, but if one is ever added to the `/api` group in `src/index.tsx` it would be exposed through the proxy without anyone noticing. Don't shorten the matcher to `/api*` instead: that also matches unrelated paths such as `/apiary`.
+
+**Block `/dev` and `/dev/*` too.** `/dev/login` is the dev-mode login bypass (ADR-0028). It only exists when `DEV_MODE=true`, but if that were ever set in production by mistake, every device on the LAN could sign in as a parent. The same `/dev*` caution applies (`/devices` must still reach the app).
 
 No DNS or certificate work is needed: the homelab's `*.home.example.com` record and wildcard certificate already cover the name.
 
@@ -278,6 +299,7 @@ curl -m 5 http://<lxc-ip>:3000/health                                   # must t
 curl -s https://pocketmoney.home.example.com/health                     # <span>ok</span> (via Caddy)
 curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/api/backup   # 403 (blocked at the proxy)
 curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/api          # 403 (bare /api blocked too)
+curl -s -o /dev/null -w '%{http_code}\n' https://pocketmoney.home.example.com/dev/login    # 403 (dev-mode bypass blocked)
 ```
 
 If the direct request answers instead of timing out, the A.4 firewall rule isn't in force: fix it before anyone uses the app.
@@ -306,6 +328,13 @@ sudo -u pocket-money make -C /opt/pocket-money deploy
 ```
 
 This does `git pull`, checks the installed Bun against `.bun-version` (`make bun-check`), then `bun install && make build && sudo systemctl restart pocket-money`.
+
+**If the commits being deployed change the Makefile, pull first.** `make` reads the Makefile before its own `git pull` runs, so the deploy otherwise runs the _old_ recipe. That's how the first deploy after ADR-0041 would have skipped `bun-check`. It's always safe to pull first; the deploy's own pull is then a no-op:
+
+```bash
+sudo -u pocket-money git -C /opt/pocket-money pull
+sudo -u pocket-money make -C /opt/pocket-money deploy
+```
 
 ### Upgrade Bun
 
@@ -339,26 +368,35 @@ Or just `sudo make provision` to reinstall all three. Both are idempotent.
 
 For an LXC that was set up the pre-[ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md) way (Tailscale in the LXC, `tailscale serve`, loopback bind). **The order matters:** the app must not listen on `0.0.0.0` until the firewall rule is in force and Tailscale is gone. Otherwise plain-HTTP port 3000 is open to the LAN, or to the tailnet (whose interface the Proxmox firewall doesn't see).
 
-0. **Back up first.** Inside the LXC run `/opt/pocket-money/scripts/backup.sh` (see [A backup](#a-backup)), and on the host take a snapshot or vzdump of the LXC. After step 4 has purged Tailscale, going back to the old setup means reinstalling it, so the snapshot is the cheap rollback.
-1. **Deploy the code.** Merge to `main`, then `sudo -u pocket-money make -C /opt/pocket-money deploy`. With `BIND_ADDRESS` unset the app still binds `127.0.0.1`, so nothing changes yet. The startup log line should now show `bindAddress: "127.0.0.1"`.
+0. **Back up first.** Inside the LXC run `/opt/pocket-money/scripts/backup.sh` (see [A backup](#a-backup)), and on the host take a snapshot or vzdump of the LXC. After step 4 has purged Tailscale, going back to the old setup means reinstalling it, so the host-level backup is the cheap rollback.
+
+   `pct snapshot` fails with "snapshot feature is not available" when the LXC has a bind mount (the `mp0` backup share). Use a vzdump instead; it skips bind mounts, and stop mode takes the LXC offline for under a minute for a consistent SQLite copy:
+
+   ```bash
+   vzdump <vmid> --mode stop --storage local --compress zstd
+   # rollback: pct stop <vmid>; pct restore <vmid> /var/lib/vz/dump/vzdump-lxc-<vmid>-<timestamp>.tar.zst --force; pct start <vmid>
+   ```
+
+1. **Deploy the code.** Merge to `main`, then on the LXC `sudo -u pocket-money git -C /opt/pocket-money pull` followed by `sudo -u pocket-money make -C /opt/pocket-money deploy` (pull first: see [Deploy a code change](#deploy-a-code-change)). Deploying the code on its own, before any network change, keeps code problems and network problems apart. With `BIND_ADDRESS` unset the app still binds `127.0.0.1`, so nothing changes yet. The startup log line should now show `bindAddress: "127.0.0.1"`.
 2. **Prepare the new path while the old one still works:**
    - Give the LXC a fixed IP (DHCP reservation for its MAC) — see [A.2](#a2-create-the-lxc).
    - Add the Caddy block and reload Caddy — see [D.1](#d1-add-the-app-to-the-homelab-reverse-proxy). Until step 5 the new name returns 502; that's expected.
    - In Google Cloud Console, **add** `https://pocketmoney.home.example.com/auth/callback` as a second authorised redirect URI — see [D.2](#d2-create-the-google-oauth-client). Keep the `ts.net` one for now.
-3. **Firewall.** Add the rules from [A.4](#a4-firewall-only-the-proxy-reaches-the-app), and make sure the datacenter firewall is enabled. Check with `pve-firewall status` on the host.
+3. **Firewall.** Add the rules from [A.4](#a4-firewall-only-the-proxy-reaches-the-app), and make sure the datacenter firewall is enabled (if it was off, see A.4 for enabling it without changing the host). Check with `pve-firewall status` on the host. **Prove the rule now, while Tailscale still works,** with the temporary listener from A.4: a timeout on its own proves nothing, because closed ports time out once the firewall is on.
 4. **Remove Tailscale.** Inside the LXC:
 
    ```bash
    tailscale serve reset
-   tailscale logout                              # also removes the machine from the tailnet
+   tailscale logout
    apt purge -y tailscale
+   rm -rf /var/lib/tailscale                     # purge leaves the old node state behind
    ```
 
-   Confirm the machine is gone in the Tailscale admin console (Machines); `tailscale logout` may leave it listed as expired, so delete it there if it is.
+   Then delete the machine in the Tailscale admin console (Machines): in practice `tailscale logout` left it listed.
 
-   Then on the host, stop the LXC, delete the two `tun` lines (`lxc.cgroup2.devices.allow: c 10:200 rwm` and `lxc.mount.entry: /dev/net/tun …`) from `/etc/pve/lxc/<vmid>.conf`, make sure `net0` has `firewall=1`, and start it again. Leave `features: nesting=1` alone. The old tailnet URL stops working from here on. The app is unreachable by either name until step 5, so do steps 4–6 together, when nobody is using it.
+   Then **on the host** (not inside the LXC: `/etc/pve` only exists on the host), stop the LXC, delete the two `tun` lines (`lxc.cgroup2.devices.allow: c 10:200 rwm` and `lxc.mount.entry: /dev/net/tun …`) from `/etc/pve/lxc/<vmid>.conf`, make sure `net0` has `firewall=1`, and start it again (or skip the stop/start and let the reboot in step 5 pick the change up). Leave `features: nesting=1` alone. The old tailnet URL stops working from here on. The app is unreachable by either name until step 5, so do steps 4–6 together, when nobody is using it.
 
-5. **Switch the bind.** In `/opt/pocket-money/.env` set `BIND_ADDRESS=0.0.0.0` and change `GOOGLE_REDIRECT_URI` to `https://pocketmoney.home.example.com/auth/callback`, then `systemctl restart pocket-money`. The startup log line should show `bindAddress: "0.0.0.0"`.
+5. **Switch the bind.** In `/opt/pocket-money/.env` set `BIND_ADDRESS=0.0.0.0` and change `GOOGLE_REDIRECT_URI` to `https://pocketmoney.home.example.com/auth/callback`, then `systemctl restart pocket-money` (or `pct reboot <vmid>` on the host, which also applies the step 4 config change). The startup log line should show `bindAddress: "0.0.0.0"`.
 6. **Verify straight away** with the checks in [The bind and the firewall](#the-bind-and-the-firewall). If the direct `http://<lxc-ip>:3000/health` request answers instead of timing out, set `BIND_ADDRESS` back to `127.0.0.1` and restart until the firewall is fixed. Then sign in via the new name, and run a manual backup ([A backup](#a-backup)) to confirm the loopback path still works.
 7. **Tidy up.** Remove the old `https://<magicdns-hostname>/auth/callback` redirect URI from the Google OAuth client.
 
@@ -385,3 +423,5 @@ These bit us during the first install. Knowing about them up front saves debuggi
 7. _(Removed: Tailscale-specific, no longer applies since [ADR-0039](adr/0039-lan-access-via-homelab-reverse-proxy.md).)_
 
 8. **Backup script fails: "Permission denied" writing to `/mnt/backups`.** The share is mounted with `uid=100000,gid=100000` (root in an unprivileged LXC). The backup script runs as root inside the LXC (via cron's `0 3 * * * root …` entry), which is exactly UID 100000 on the host. If you accidentally run it as the `pocket-money` user (UID 999 in container = 100999 on host), the write is rejected.
+
+9. **`pct exec <vmid> -- bun --version` fails with `Failed to exec "bun"`.** `pct exec` runs with a minimal PATH that doesn't include `/usr/local/bin`. Bun is there; use the full path (`/usr/local/bin/bun`), or `pct enter <vmid>` for a normal shell.

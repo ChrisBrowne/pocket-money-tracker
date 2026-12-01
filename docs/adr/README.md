@@ -29,7 +29,7 @@
 | [0025](0025-record-acting-parent-on-transactions.md)            | Record acting parent email on transactions                                      | Accepted                                     |
 | [0026](0026-separate-auth-middleware.md)                        | Separate auth middleware for UI and backup API                                  | Accepted                                     |
 | [0027](0027-env-var-catalogue.md)                               | Environment variable catalogue and .env.example                                 | Accepted                                     |
-| [0028](0028-dev-mode-auth-bypass.md)                            | Dev-mode authentication bypass                                                  | Accepted                                     |
+| [0028](0028-dev-mode-auth-bypass.md)                            | Dev-mode authentication bypass                                                  | Accepted (amended by ADR-0039)               |
 | [0029](0029-structured-logging-with-pino.md)                    | Structured JSON logging with Pino                                               | Accepted                                     |
 | [0030](0030-htmx-conventions.md)                                | HTMX conventions: vendored, always-200, OOB in template                         | Accepted (amended by ADR-0040)               |
 | [0031](0031-https-via-tailscale-serve.md)                       | HTTPS termination via Tailscale Serve                                           | Superseded by ADR-0039                       |

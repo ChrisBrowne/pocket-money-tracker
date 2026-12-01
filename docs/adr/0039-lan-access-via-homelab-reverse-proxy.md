@@ -26,6 +26,7 @@ Options considered:
 - A new optional env var, **`BIND_ADDRESS`** (default `127.0.0.1`), sets the production listen address. In the homelab it is **`0.0.0.0`**: Caddy reaches the app over the LAN, and the backup cron (ADR-0017) keeps calling `http://127.0.0.1:3000/api/backup` over loopback. Dev mode still always binds `0.0.0.0` (ADR-0031's dev-mode exception).
 - **Only the proxy can reach the app port.** The Proxmox firewall on the LXC allows TCP 3000 from `<proxy-ip>` only. This replaces the loopback-only bind as the "nothing bypasses HTTPS" guarantee.
 - **The backup API isn't exposed through the proxy.** Caddy answers both `/api` and `/api/*` with 403 for this host (`/api/*` alone doesn't match the bare `/api`), so `/api/backup` stays reachable only over loopback, from the cron inside the LXC.
+- **Neither is the dev-mode login.** Caddy also answers `/dev` and `/dev/*` with 403. `/dev/login` (ADR-0028) only exists when `DEV_MODE=true`, but ADR-0028 counted on the tailnet to limit the damage if that were ever set in production by mistake. Blocking it at the proxy replaces that boundary without a code change.
 - `GOOGLE_REDIRECT_URI` becomes `https://pocketmoney.home.example.com/auth/callback`, registered in the Google OAuth client.
 - **Tailscale is removed from the LXC.** With `0.0.0.0` the plain-HTTP port would otherwise be open on the tailnet interface, which the Proxmox firewall doesn't see. Its tun lines in the LXC config can go too. The tailnet still reaches the app the same way as every `*.home` name: through the homelab's Pi-hole subnet router to Caddy.
 - The app's own checks are unchanged:
@@ -37,6 +38,7 @@ Options considered:
 
 - **The other parent can use the app from any home Wi-Fi with no app to install.** Away from home, it works only for devices on the tailnet.
 - **Protection drops from two layers to one.** Before, an attacker needed to be on the tailnet _and_ hold an allowlisted Google account. Now any device on the home LAN (kids' tablets, IoT) can reach the login page. Accepted: nothing is published to the internet, and only allowlisted Google accounts get past `/auth/callback`. The pre-login attack surface is the OAuth routes, `/health` and static assets.
+- **ADR-0028's risk changes.** Without the proxy block, `DEV_MODE=true` in production would let any LAN device sign in as a parent through `/dev/login`; before, only tailnet devices could. The block, the explicit opt-in and the startup warning now cover it.
 - **The Proxmox firewall rule is load-bearing.** Without it, anything on the LAN could reach port 3000 over plain HTTP. Deployment must verify it (see `docs/deployment.md`).
 - **New dependency on the homelab's Caddy LXC.** If it's down, the app is unreachable; there's no direct fallback, by design. Certificate renewal is Caddy's job, not Tailscale's.
 - **The LXC needs a fixed LAN IP** (a DHCP reservation), because Caddy proxies to it by address.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (risk reasoning amended by [ADR-0039](0039-lan-access-via-homelab-reverse-proxy.md): the app is no longer tailnet-only, so the proxy also refuses `/dev` and `/dev/*`)
 
 ## Context
 
