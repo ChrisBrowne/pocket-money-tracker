@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted (amended by [ADR-0042](0042-versioned-backups-and-schema-migrations.md): backups are versioned, and old versions are upgraded on restore instead of rejected)
 
 ## Context
 

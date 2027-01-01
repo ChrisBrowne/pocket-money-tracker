@@ -24,7 +24,7 @@
 | [0020](0020-transaction-immutability.md)                        | Transaction immutability — corrections via offsetting                           | Accepted                                     |
 | [0021](0021-parent-is-session-identity.md)                      | Parent is session identity, not a stored entity                                 | Accepted                                     |
 | [0022](0022-database-path-env-var.md)                           | Database file path via DATABASE_PATH env var                                    | Accepted                                     |
-| [0023](0023-zod-schema-for-backup-format.md)                    | Zod schema as the backup format contract                                        | Accepted                                     |
+| [0023](0023-zod-schema-for-backup-format.md)                    | Zod schema as the backup format contract                                        | Accepted (amended by ADR-0042)               |
 | [0024](0024-remove-rename-child.md)                             | Remove rename child feature                                                     | Accepted                                     |
 | [0025](0025-record-acting-parent-on-transactions.md)            | Record acting parent email on transactions                                      | Accepted                                     |
 | [0026](0026-separate-auth-middleware.md)                        | Separate auth middleware for UI and backup API                                  | Accepted                                     |
@@ -43,3 +43,4 @@
 | [0039](0039-lan-access-via-homelab-reverse-proxy.md)            | LAN access via the homelab's Caddy reverse proxy                                | Accepted                                     |
 | [0040](0040-static-assets-under-static-prefix.md)               | Static assets served under /static/                                             | Accepted                                     |
 | [0041](0041-single-pinned-bun-version.md)                       | One pinned Bun version across dev, CI and production                            | Accepted                                     |
+| [0042](0042-versioned-backups-and-schema-migrations.md)         | Versioned backups that stay restorable across schema changes                    | Accepted                                     |
